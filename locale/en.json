@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Menu",
+    "description": "A Menu row in the sidebar foot: restarts DSH, updates the DSH desktop app itself, bulk-updates DSH plugins, restarts or opens File Explorer, opens Task Manager; your own items come from ~/.dsh/menu.json and may be a URL, a local path or a program name.",
+    "detail": "docs/DETAIL.md"
+  }
+}

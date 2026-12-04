@@ -1,0 +1,38 @@
+{
+  "name": "dsh-menu",
+  "version": "1.2.3",
+  "private": true,
+  "type": "module",
+  "description": "Sidebar menu bar: restart DSH, bulk-update plugins, update the DSH desktop app itself, and open your own links from a user-editable menu file.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "updater.mjs",
+    "dsh-update.mjs",
+    "dsh-update-helper.mjs",
+    "restart-helper.mjs",
+    "splash.ps1",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}

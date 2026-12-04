@@ -1,0 +1,4 @@
+# Menu bar bundle: one Host row that owns the restart helper and the menu API.
+- insert:
+    - id: dsh-menu
+      name: 'dsh-menu'

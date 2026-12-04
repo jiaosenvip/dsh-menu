@@ -1,0 +1,94 @@
+# dsh-menu
+
+DSH 侧边栏底部的「菜单」行（设置那一行上方）：一键重启 DSH、更新 DSH 桌面应用、批量更新插件，外加一个可编辑的自定义菜单（网址、程序、目录）。
+
+零构建产物、零运行时依赖，只用 Node 内置模块和 Windows 自带的 PowerShell。
+
+## 功能
+
+| 菜单项 | 作用 |
+|---|---|
+| 重启 DSH | 重启桌面端（应用与 Host）。点击后先出现「正在重启 DeepSeek Harness」卡片，新页面挂载并回报就绪后才淡出 |
+| 更新 DSH | 检查并安装新版桌面应用本体：下载官方安装包、校验 SHA256、静默安装并自动重启 |
+| 更新 DSH插件 | 检查并批量更新所有可自动更新的插件（npm 版本与 GitHub 提交），完成后提示重启生效 |
+| 重启 / 打开资源管理器、打开任务管理器 | 系统动作，直接调 Windows |
+| 自定义项 | 来自 `~/.dsh/menu.json`，每次打开菜单重新读取，改完不用重启 |
+| 编辑自定义菜单… | 没有 menu.json 时自动创建模板并打开 |
+
+菜单分三区：DSH 本体、系统动作、你自己的项。每行左侧是跟随主题的 16px 线条图标。
+
+侧栏的「固定 / 取消固定」原本只存在页面内存里，刷新就丢失；插件会把它记到 `~/.dsh/menu-sidebar-pins.json`，重启后原样恢复。
+
+## 安装
+
+```powershell
+dsh plugin --profile desktop add "github:jiaosenvip/dsh-menu"
+```
+
+装完重启一次 DSH（或热重载插件），侧栏底部就会出现「菜单」行。
+
+## 自定义菜单
+
+菜单内容来自 `~/.dsh/menu.json`。每一项就是一个目标，和你在 Win+R 里敲的是同一个东西，类型交给系统分辨：
+
+```json
+{
+  "items": [
+    { "label": "GitHub", "path": "https://github.com" },
+    { "label": "下载目录", "path": "~/Downloads" },
+    { "label": "任务管理器", "path": "taskmgr.exe" },
+    { "label": "计算器", "path": "calc.exe" }
+  ]
+}
+```
+
+- 字段统一写 `path`；旧文件里的 `target` / `url` / `command` 仍然认；
+- `label` 可省略，默认取目标最后一段；
+- `~` 开头的路径展开成用户目录；
+- 空项或写坏的条目会被跳过，文件整体解析失败不影响「重启 DSH」。
+
+## 更新插件
+
+「更新 DSH插件」一次更新 profile 中所有可自动更新的插件：
+
+- npm 精确版本依赖比较 `latest`，GitHub 依赖用 `git ls-remote` 比对锁文件里的提交；`file:` 本地插件没有远端，跳过并标「跳过」；
+- 只写一次：新版本写进 `package.json`、补进 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`，然后跑一次 `pnpm install --no-frozen-lockfile`；更新前备份到 `<profile>/.plugin-manager/update-backup-<时间>/`；
+- 安装后重新读 `node_modules` 校验版本与 GitHub 提交；有更新时给出「重启 DSH」按钮。
+
+## 更新 DSH 桌面应用
+
+GitHub releases 取最新的 `dsh-v*` 版本，再从 `microsoft/winget-pkgs` 清单取官方安装包地址与 SHA256；清单不可达时回退到本机 winget，最后回退到官方下载地址（此时无校验值，对话框会明确提示）。
+
+下载到 `%TEMP%\dsh-menu-update\`，边下边算 SHA256；安装交给脱离 Host 的 `dsh-update-helper.mjs`：停掉应用、`/S` 静默运行 NSIS 安装器、轮询 `DeepSeek Harness.exe` 版本号直到变成目标版本，然后启动新版。失败会重新启动旧版本。
+
+只支持桌面版：`dsh web` 会拒绝自动安装。
+
+## 代码结构
+
+```
+index.js                 宿主侧：路由、menu.json 读取、系统动作、重启与就绪协议
+client.js                浏览器侧：侧栏「菜单」行、菜单渲染、重启卡片、pins 桥接
+updater.mjs              批量更新插件（扫描、写 package.json、pnpm 安装、校验）
+dsh-update.mjs           更新桌面应用（releases、winget 清单、下载与校验）
+dsh-update-helper.mjs    脱离 Host 的安装助手（静默安装 + 重启）
+restart-helper.mjs       重启卡片进程
+splash.ps1               WPF 卡片窗口
+cordis.patch.yml         插件装载补丁
+locale/*.json            界面文案
+docs/DETAIL.md           实现细节、协议与已知限制
+```
+
+## 接口
+
+全部路由都需要登录态（`auth: 'required'`），只在本机回环可达：
+
+- `POST /dsh-menu/restart`、`GET|POST /dsh-menu/pins`、`POST /dsh-menu/ui-ready`
+- `GET /dsh-menu/items`、`POST /dsh-menu/open`、`POST /dsh-menu/action`、`POST /dsh-menu/config`
+- `POST|GET /dsh-menu/update-plugins`
+- `POST /dsh-menu/dsh-update/check`、`POST|GET /dsh-menu/dsh-update`
+
+细节见 [docs/DETAIL.md](docs/DETAIL.md)。
+
+## 许可
+
+MIT
