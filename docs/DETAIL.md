@@ -50,7 +50,7 @@ DSH 左侧栏的「固定 / 取消固定」只存在页面的内存里，重启�
 
 菜单里的「更新 DSH」检查并安装新版桌面应用本体（插件更新不会更新应用本身；应用只能由安装器替换）：
 
-- 检查：GitHub releases 取最新的 `dsh-v*` 版本，再从 `microsoft/winget-pkgs` 的清单取该版本的官方安装包地址与 SHA256；清单不可达时依次回退到本机 winget，最后回退到官方下载地址模式（此时没有官方校验值，对话框会明确提示）；
+- 检查：GitHub releases 取最新的 `dsh-v*` 版本，先向官方更新频道（develop / stable / nightly）的 feed 取该版本的安装包地址与 SHA512（预发布版在 develop 频道）；feed 未收录该版本时回退到 `microsoft/winget-pkgs` 清单（SHA256），再回退本机 winget，最后回退官方下载地址模式（此时没有官方校验值，对话框会明确提示）；
 - 下载：流式下载到 `%TEMP%\dsh-menu-update\`，边下边算 SHA256，与官方值不一致就删除并报错；已下载且校验通过的文件直接复用；
 - 安装：下载完成后交给脱离 Host 的 `dsh-update-helper.mjs`：先显示「正在更新 DeepSeek Harness」卡片，停掉所有应用进程，用 `/S` 静默运行 NSIS 安装器，轮询 `DeepSeek Harness.exe` 的 FileVersion 直到变成目标版本，然后启动新版本；新页面挂载后卡片才收起（与重启共用 ui-ready 协议）；
 - 失败时会重新启动应用（旧版本仍在磁盘上），卡片显示失败；更新记录留在 `%TEMP%\dsh-menu-update-state.json`，下次打开对话框会提示「上次更新没有完成」；
@@ -107,7 +107,7 @@ Start-Process '<目标>'
 - `POST /dsh-menu/config`：创建（若不存在）并打开 `menu.json`；
 - `POST /dsh-menu/update-plugins`：启动一次批量更新（后台执行），立即返回 `202`；已有任务在运行时返回 `409`；
 - `GET /dsh-menu/update-plugins`：返回 `{ running, job }`，`job` 包含阶段、扫描结果、更新列表、安装输出尾部与备份目录。
-- `POST /dsh-menu/dsh-update/check`：检查新版本（不下载），返回 `{ ok, check }`，其中含 `current / latest / newer / installer{ url, sha256, source }`；
+- `POST /dsh-menu/dsh-update/check`：检查新版本（不下载），返回 `{ ok, check }`，其中含 `current / latest / newer / installer{ url, sha256, sha512, source }`；
 - `POST /dsh-menu/dsh-update`：开始下载并安装，立即返回 `202`；已有任务在跑返回 `409`；
 - `GET /dsh-menu/dsh-update`：返回 `{ current, desktop, running, job, last }`，`job` 含阶段与下载进度，`last` 是上次安装的跨重启记录。
 

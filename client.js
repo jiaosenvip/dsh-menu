@@ -572,7 +572,7 @@ window.__ModuleLoader__.load({
             ? t('dshUpdateAvailable', { latest: check.latest })
             : t('dshUpdateNone', { current: check.current })),
           h('p', null, t('dshUpdateFromTo', { current: check.current, latest: check.latest })),
-          check.newer === true && check?.installer?.sha256 === ''
+          check.newer === true && check?.installer?.sha256 === '' && (check?.installer?.sha512 === '' || check?.installer?.sha512 === undefined)
             ? h('p', null, t('dshUpdateUnverified'))
             : null,
         )

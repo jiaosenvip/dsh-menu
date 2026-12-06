@@ -10,13 +10,14 @@
  *    card, stop the app, run the NSIS installer silently, verify the new
  *    executable's version and start it again.
  *
- * Version discovery has two independent sources because each fails differently:
- * the GitHub releases API names the newest tag (its assets are empty, the
- * installer is not a release asset), and the winget-pkgs manifest for that tag
- * carries the official download URL and SHA256. When the manifest is
- * unreachable the winget CLI is asked the same question; when both fail the
- * download URL follows the published pattern and the SHA256 stays unverified,
- * which the UI states explicitly.
+ * Version discovery has three independent sources because each fails
+ * differently: the GitHub releases API names the newest tag (its assets are
+ * empty, the installer is not a release asset); the official update-channel
+ * feeds (develop / stable / nightly) for that tag carry the download URL and
+ * SHA512, and list a prerelease before winget does; the winget-pkgs manifest
+ * carries the URL and SHA256. When all of them are unreachable the download
+ * URL follows the published pattern and no hash is available, which the UI
+ * states explicitly.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -33,6 +34,15 @@ export const PACKAGE_ID = 'DeepSeek.DeepSeekHarnessDesktop'
 const RELEASES_URL = 'https://api.github.com/repos/deepseek-ai/deepseek-harness/releases?per_page=30'
 const MANIFEST_BASE = 'https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/d/DeepSeek/DeepSeekHarnessDesktop/'
 const INSTALLER_URL = (version) => 'https://download.deepseek.com/dsh-desk/bin/win-x64/deepseek-harness-' + version + '-win-x64.exe'
+/**
+ * The official update channels, the likeliest one first. A release published
+ * to a channel is listed there before winget picks it up, and the feed carries
+ * the full download path (the plain bin/win-x64/ one only exists for stable).
+ */
+const FEED_CHANNELS = ['develop', 'stable', 'nightly'].map((channel) => ({
+  channel,
+  url: 'https://download.deepseek.com/dsh-desk/feeds/win-x64/' + channel + '.yml',
+}))
 const HELPER_PATH = fileURLToPath(new URL('./dsh-update-helper.mjs', import.meta.url))
 
 /** Where downloaded installers are kept. */
@@ -197,6 +207,80 @@ export function parseInstallerYaml(text) {
 }
 
 /**
+ * Read one update-channel feed (electron-updater yaml) for its version, the
+ * x64 installer URL and the published sha512. Values are commonly folded onto
+ * the next line with ">-", so both inline and folded scalars are accepted.
+ * @param text - the yaml document.
+ * @returns version, installer url and sha512 (base64, may be empty).
+ */
+export function parseFeedYaml(text) {
+  const lines = String(text).split(/\r?\n/)
+  /** @param start - index of the "url:"/"sha512:" line. @returns the scalar value. */
+  const valueAfter = (start) => {
+    const inline = /^\s*[\w-]+:\s*(.*)$/.exec(lines[start] ?? '')
+    const raw = inline === null ? '' : inline[1].trim()
+    if (raw !== '>-' && raw !== '>' && raw !== '|' && raw !== '|-' && raw !== '') {
+      return raw.replace(/^['"]|['"]$/g, '')
+    }
+    const parts = []
+    for (let index = start + 1; index < lines.length; index += 1) {
+      const next = lines[index]
+      if (next.trim() === '') continue
+      if (!/^\s+/.test(next)) break
+      // A sibling list item or another key ends the folded scalar.
+      if (/^\s*-\s/.test(next)) break
+      if (/^\s*[\w-]+:\s/.test(next)) break
+      parts.push(next.trim())
+    }
+    return parts.join('')
+  }
+  let version = ''
+  let url = ''
+  let sha512 = ''
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (version === '' && /^version:\s*\S/.test(line)) {
+      version = valueAfter(index)
+      continue
+    }
+    if (url === '' && /^\s{2,}-?\s*url:/.test(line)) {
+      url = valueAfter(index)
+      continue
+    }
+    if (sha512 === '' && /^\s{2,}-?\s*sha512:/.test(line)) {
+      sha512 = valueAfter(index)
+    }
+  }
+  return { version, url, sha512 }
+}
+
+/**
+ * Ask the official update channels for one version's installer.
+ * A prerelease lives on the develop channel while stable/nightly only carry
+ * releases, so a missing channel is skipped rather than treated as fatal.
+ * @param version - release version.
+ * @param fetchImpl - fetch implementation.
+ * @returns installer url and sha512, or null when no channel names the version.
+ */
+async function feedInstaller(version, fetchImpl) {
+  for (const feed of FEED_CHANNELS) {
+    try {
+      const response = await fetchImpl(feed.url, {
+        headers: { accept: 'text/yaml, text/plain' },
+        signal: AbortSignal.timeout(15000),
+      })
+      if (!response.ok) continue
+      const parsed = parseFeedYaml(await response.text())
+      if (parsed.version !== version || parsed.url === '') continue
+      return { url: parsed.url, sha256: '', sha512: parsed.sha512, source: 'feed-' + feed.channel }
+    } catch {
+      // The next channel may still answer.
+    }
+  }
+  return null
+}
+
+/**
  * Fetch the winget-pkgs manifest for one version.
  * @param version - release version.
  * @param fetchImpl - fetch implementation.
@@ -258,6 +342,8 @@ function wingetInstaller(version) {
  * @returns installer URL, SHA256 (may be empty) and which source supplied it.
  */
 async function installerFor(version, fetchImpl) {
+  const feed = await feedInstaller(version, fetchImpl)
+  if (feed !== null) return feed
   try {
     return await manifestInstaller(version, fetchImpl)
   } catch {
@@ -268,7 +354,7 @@ async function installerFor(version, fetchImpl) {
   } catch {
     // Fall through: winget may be unavailable or its store source may time out.
   }
-  return { url: INSTALLER_URL(version), sha256: '', source: 'pattern' }
+  return { url: INSTALLER_URL(version), sha256: '', sha512: '', source: 'pattern' }
 }
 
 /**
@@ -293,32 +379,39 @@ export async function checkForUpdate({ installedVersion = undefined, fetchImpl =
 }
 
 /**
- * The SHA256 of one file, streamed so a 328 MB installer costs no memory.
+ * The SHA256 (hex) and SHA512 (base64) of one file, streamed so a 328 MB
+ * installer costs no memory. Both are kept because the update feeds publish
+ * sha512 while winget manifests publish sha256.
  * @param file - absolute path.
- * @returns the lowercase hex digest.
+ * @returns both digests.
  */
-function sha256Of(file) {
+function digestsOf(file) {
   return new Promise((resolve, reject) => {
-    const hash = createHash('sha256')
+    const sha256 = createHash('sha256')
+    const sha512 = createHash('sha512')
     const stream = createReadStream(file)
     stream.on('error', reject)
-    stream.on('data', (chunk) => { hash.update(chunk) })
-    stream.on('end', () => { resolve(hash.digest('hex')) })
+    stream.on('data', (chunk) => { sha256.update(chunk); sha512.update(chunk) })
+    stream.on('end', () => { resolve({ sha256: sha256.digest('hex'), sha512: sha512.digest('base64') }) })
   })
 }
 
 /**
  * Download one installer, reporting progress and verifying the official hash.
  * A previously downloaded file is reused when it still matches the hash.
- * @param options - url, sha256, version, onProgress, dir.
- * @returns local file path, byte count, digest and whether it was reused.
+ * @param options - url, sha256 (hex), sha512 (base64), version, onProgress, dir.
+ * @returns local file path, byte count, both digests and whether it was reused.
  */
-export async function downloadInstaller({ url, sha256 = '', version = 'latest', onProgress = () => {}, dir = UPDATE_DIR } = {}) {
+export async function downloadInstaller({ url, sha256 = '', sha512 = '', version = 'latest', onProgress = () => {}, dir = UPDATE_DIR } = {}) {
   if (typeof url !== 'string' || url === '') throw new Error('installer url missing')
   mkdirSync(dir, { recursive: true })
   const name = 'deepseek-harness-' + version + '-win-x64.exe'
   const file = join(dir, name)
   const expected = String(sha256).toLowerCase()
+  const expected512 = String(sha512).trim()
+  /** @param digests - the two computed digests. @returns whether every published digest matches. */
+  const matches = (digests) => (expected === '' || digests.sha256 === expected)
+    && (expected512 === '' || digests.sha512 === expected512)
   try {
     for (const entry of readdirSync(dir)) {
       if (entry.endsWith('.exe') && entry !== name) rmSync(join(dir, entry), { force: true })
@@ -326,10 +419,10 @@ export async function downloadInstaller({ url, sha256 = '', version = 'latest', 
   } catch {
     // A stale sibling only costs disk space; the download can proceed.
   }
-  if (existsSync(file) && expected !== '') {
+  if (existsSync(file) && (expected !== '' || expected512 !== '')) {
     try {
-      const digest = await sha256Of(file)
-      if (digest === expected) return { file, bytes: statSync(file).size, sha256: digest, cached: true }
+      const digests = await digestsOf(file)
+      if (matches(digests)) return { file, bytes: statSync(file).size, sha256: digests.sha256, sha512: digests.sha512, cached: true }
     } catch {
       // Fall through to a fresh download.
     }
@@ -337,13 +430,15 @@ export async function downloadInstaller({ url, sha256 = '', version = 'latest', 
   const response = await fetch(url)
   if (!response.ok) throw new Error('download HTTP ' + response.status)
   const total = Number(response.headers.get('content-length') ?? 0)
-  const hash = createHash('sha256')
+  const hash256 = createHash('sha256')
+  const hash512 = createHash('sha512')
   let received = 0
   let lastReport = 0
   const meter = new Transform({
     transform(chunk, _encoding, callback) {
       received += chunk.length
-      hash.update(chunk)
+      hash256.update(chunk)
+      hash512.update(chunk)
       const now = Date.now()
       if (now - lastReport > 200) {
         lastReport = now
@@ -358,13 +453,16 @@ export async function downloadInstaller({ url, sha256 = '', version = 'latest', 
     rmSync(file, { force: true })
     throw error
   }
-  const digest = hash.digest('hex')
-  if (expected !== '' && digest !== expected) {
+  const digests = { sha256: hash256.digest('hex'), sha512: hash512.digest('base64') }
+  if (!matches(digests)) {
     rmSync(file, { force: true })
-    throw new Error('sha256 mismatch: expected ' + expected + ', got ' + digest)
+    const detail = expected512 !== ''
+      ? 'sha512 mismatch: expected ' + expected512 + ', got ' + digests.sha512
+      : 'sha256 mismatch: expected ' + expected + ', got ' + digests.sha256
+    throw new Error(detail)
   }
   onProgress({ received, total, bytes: total > 0 ? 1 : 0 })
-  return { file, bytes: received, sha256: digest, cached: false }
+  return { file, bytes: received, sha256: digests.sha256, sha512: digests.sha512, cached: false }
 }
 
 /**

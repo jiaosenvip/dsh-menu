@@ -640,6 +640,7 @@ async function runDshUpdate(job) {
   const installer = await downloadInstaller({
     url: check.installer.url,
     sha256: check.installer.sha256,
+    sha512: check.installer.sha512 ?? '',
     version: check.latest,
     onProgress: (progress) => { job.progress = progress },
   })
