@@ -31,6 +31,12 @@ const EXE = process.env.DSH_UPDATE_EXE ?? ''
 const STATE = process.env.DSH_UPDATE_STATE ?? join(tmpdir(), 'dsh-menu-update-state.json')
 const LOG = process.env.DSH_UPDATE_LOG ?? ''
 const IMAGE = EXE === '' ? 'DeepSeek Harness.exe' : (EXE.split(/[\\/]/).pop() ?? 'DeepSeek Harness.exe')
+/**
+ * Native processes the app starts from its install directory.
+ * They hold files inside that directory, so the installer cannot rename it
+ * while they are alive; tasklist matches them by image name as well.
+ */
+const COMPANION_IMAGES = ['dsh-cua-windows.exe', 'dsh-cua.exe']
 const CARD = join(tmpdir(), 'dsh-menu-state.txt')
 const READY = join(tmpdir(), 'dsh-menu-update.ready')
 const SPLASH = fileURLToPath(new URL('./splash.ps1', import.meta.url))
@@ -86,16 +92,18 @@ function sleep(ms) {
  * @returns { ok: true, pids: number[] } or { ok: false, reason: string }.
  */
 function appPids() {
-  const result = spawnSync('tasklist', ['/FI', 'IMAGENAME eq ' + IMAGE, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
-  if (result.error !== undefined && result.error !== null) return { ok: false, reason: result.error.message }
-  if (result.status !== 0) {
-    const detail = String(result.stderr ?? '').trim().split(/\r?\n/)[0] || 'exit=' + result.status
-    return { ok: false, reason: detail }
-  }
   const pids = []
-  for (const line of String(result.stdout ?? '').split(/\r?\n/)) {
-    const match = /^"([^"]+)","(\d+)"/.exec(line.trim())
-    if (match !== null && match[1].toLowerCase() === IMAGE.toLowerCase()) pids.push(Number(match[2]))
+  for (const image of [IMAGE, ...COMPANION_IMAGES]) {
+    const result = spawnSync('tasklist', ['/FI', 'IMAGENAME eq ' + image, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
+    if (result.error !== undefined && result.error !== null) return { ok: false, reason: result.error.message }
+    if (result.status !== 0) {
+      const detail = String(result.stderr ?? '').trim().split(/\r?\n/)[0] || 'exit=' + result.status
+      return { ok: false, reason: detail }
+    }
+    for (const line of String(result.stdout ?? '').split(/\r?\n/)) {
+      const match = /^"([^"]+)","(\d+)"/.exec(line.trim())
+      if (match !== null && match[1].toLowerCase() === image.toLowerCase()) pids.push(Number(match[2]))
+    }
   }
   return { ok: true, pids }
 }

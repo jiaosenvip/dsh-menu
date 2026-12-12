@@ -61,6 +61,8 @@ GitHub releases 取最新的 `dsh-v*` 版本，再从 `microsoft/winget-pkgs` �
 
 下载到 `%TEMP%\dsh-menu-update\`，边下边算 SHA256；安装交给脱离 Host 的 `dsh-update-helper.mjs`：停掉应用、`/S` 静默运行 NSIS 安装器、轮询 `DeepSeek Harness.exe` 版本号直到变成目标版本，然后启动新版。失败会重新启动旧版本。
 
+助手由**系统 Node**（PATH 里的 `node.exe`）启动，不用应用自身镜像：NSIS 安装器一旦发现名为 `DeepSeek Harness.exe` 的进程在运行就会静默退出（退出码 2），而用应用镜像跑助手恰好会踩这个坑。
+
 只支持桌面版：`dsh web` 会拒绝自动安装。
 
 ## 代码结构

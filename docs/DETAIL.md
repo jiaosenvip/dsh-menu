@@ -55,7 +55,8 @@ DSH 左侧栏的「固定 / 取消固定」只存在页面的内存里，重启�
 - 安装：下载完成后交给脱离 Host 的 `dsh-update-helper.mjs`：先显示「正在更新 DeepSeek Harness」卡片，停掉所有应用进程，用 `/S` 静默运行 NSIS 安装器，轮询 `DeepSeek Harness.exe` 的 FileVersion 直到变成目标版本，然后启动新版本；新页面挂载后卡片才收起（与重启共用 ui-ready 协议）；
 - 失败时会重新启动应用（旧版本仍在磁盘上），卡片显示失败；更新记录留在 `%TEMP%\dsh-menu-update-state.json`，下次打开对话框会提示「上次更新没有完成」；
 - 下载期间不关闭应用，只有真正安装时才关闭窗口；安装包约 300MB；
-- 只支持桌面版：`dsh web`（纯 Node Host）会拒绝自动安装。
+- 只支持桌面版：`dsh web`（纯 Node Host）会拒绝自动安装；
+- **已知陷阱（2026-12-13 定位并修复）**：NSIS 安装器在静默模式下如果发现任何名为 `DeepSeek Harness.exe` 的进程在运行，会直接退出（退出码 2），不做任何安装。助手最早是用应用自身（`ELECTRON_RUN_AS_NODE=1`）启动的，它恰好就是这个进程名——停应用时又特意排除了自己，于是安装永远被挡在门外，日志表现为「installer exited code=2 / version stayed xxx」。现在助手改由系统 Node（PATH 里的 `node.exe`）启动，并且在停应用时把 `dsh-cua-windows.exe` 这类从安装目录启动的伴生进程一起结束，避免目录替换被文件锁挡住。
 ## 自定义菜单项
 
 菜单内容来自 `~/.dsh/menu.json`（每次打开菜单都会重新读取，改完不用重启）。没有这个文件时，菜单最后一行「编辑自定义菜单…」会自动创建模板并打开它。

@@ -45,6 +45,34 @@ const FEED_CHANNELS = ['develop', 'stable', 'nightly'].map((channel) => ({
 }))
 const HELPER_PATH = fileURLToPath(new URL('./dsh-update-helper.mjs', import.meta.url))
 
+/**
+ * A Node runtime whose process image is not the app's own.
+ *
+ * The NSIS installer refuses to run silently while any process named like
+ * the app executable exists (it exits with code 2 and installs nothing). The
+ * helper therefore must not be started through the app image itself: that
+ * process is exactly the one still alive after every other app process is
+ * stopped, so the installer would read "app still running" and quit.
+ * @returns the node executable to run the helper, or the empty string.
+ */
+function detachedNodeRuntime() {
+  if (process.platform !== 'win32') return ''
+  const seen = new Set()
+  for (const dir of (process.env.PATH ?? '').split(';')) {
+    const trimmed = dir.trim()
+    const key = trimmed.toLowerCase()
+    if (trimmed === '' || seen.has(key)) continue
+    seen.add(key)
+    const candidate = join(trimmed, 'node.exe')
+    try {
+      if (existsSync(candidate)) return candidate
+    } catch {
+      // Unreadable PATH entry: try the next one.
+    }
+  }
+  return ''
+}
+
 /** Where downloaded installers are kept. */
 export const UPDATE_DIR = join(tmpdir(), 'dsh-menu-update')
 /** The cross-restart record of the last update; the helper owns it while downloading/installing. */
@@ -482,9 +510,9 @@ export function startUpdateHelper({ installerPath, installerSha256 = '', target,
     startedAt: new Date().toISOString(),
     finishedAt: null,
   })
+  const runtime = detachedNodeRuntime()
   const env = {
     ...process.env,
-    ELECTRON_RUN_AS_NODE: '1',
     DSH_UPDATE_INSTALLER: installerPath,
     DSH_UPDATE_SHA256: installerSha256,
     DSH_UPDATE_TARGET: target,
@@ -494,8 +522,17 @@ export function startUpdateHelper({ installerPath, installerSha256 = '', target,
     DSH_UPDATE_DIR: UPDATE_DIR,
     DSH_UPDATE_LOG: logPath,
   }
-  const child = spawn(process.execPath, [HELPER_PATH], { env, detached: true, stdio: 'ignore', windowsHide: true })
+  if (runtime === '') {
+    // No separate Node: fall back to the app image. The installer will very
+    // likely refuse (code 2) because that process is named like the app.
+    env.ELECTRON_RUN_AS_NODE = '1'
+  } else {
+    delete env.ELECTRON_RUN_AS_NODE
+  }
+  const command = runtime === '' ? process.execPath : runtime
+  const child = spawn(command, [HELPER_PATH], { env, detached: true, stdio: 'ignore', windowsHide: true })
   child.on('error', (error) => { log('update helper spawn error: ' + error.message) })
   child.unref()
+  log('update helper runner=' + (runtime === '' ? 'app-image' : runtime))
   return { pid: child.pid ?? null }
 }
