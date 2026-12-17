@@ -63,6 +63,8 @@ GitHub releases 取最新的 `dsh-v*` 版本，再从 `microsoft/winget-pkgs` �
 
 助手由**系统 Node**（PATH 里的 `node.exe`）启动，不用应用自身镜像：NSIS 安装器一旦发现名为 `DeepSeek Harness.exe` 的进程在运行就会静默退出（退出码 2），而用应用镜像跑助手恰好会踩这个坑。
 
+外部占用陷阱：应用退出后，其他程序（如 IDE 的 fileWatcher 监视 PATH 里的命令目录）仍可能持有安装目录内子目录的句柄，使安装器的目录重命名失败（错误 5，重试约一分钟后再以退出码 2 退出）。助手停完应用后会先探测安装目录能否改名，被占用就立即记录 `error=install-dir-in-use` 并提示用户关闭占用程序，不再空等安装器重试。
+
 只支持桌面版：`dsh web` 会拒绝自动安装。
 
 ## 代码结构

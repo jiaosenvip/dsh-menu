@@ -18,9 +18,9 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const INSTALLER = process.env.DSH_UPDATE_INSTALLER ?? ''
@@ -154,6 +154,42 @@ function sha256Of(file) {
   return hash.digest('hex')
 }
 
+/**
+ * Prove the installer will be able to replace the install folder.
+ *
+ * The NSIS installer moves the whole folder aside before unpacking the new
+ * build. A handle held by any other program (an IDE's file watcher, an
+ * antivirus scan, a terminal inside the folder) makes that MoveFileExW fail
+ * with access denied; the installer then retries for about a minute and exits
+ * with code 2 without installing anything. Renaming the folder aside and
+ * straight back is the same operation the installer starts with, so it is the
+ * most faithful check available before running it.
+ * @returns ok, or the failure reason.
+ */
+async function probeInstallDir() {
+  if (EXE === '') return { ok: false, reason: 'executable-missing' }
+  const dir = dirname(EXE)
+  const aside = dir + '.dsh-update-probe-' + process.pid
+  try {
+    renameSync(dir, aside)
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? (error.code ?? error.message) : String(error) }
+  }
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      renameSync(aside, dir)
+      return { ok: true, reason: '' }
+    } catch (error) {
+      if (attempt === 49) {
+        log('FATAL: could not rename ' + aside + ' back to ' + dir + ': ' + (error instanceof Error ? error.message : String(error)))
+        return { ok: false, reason: 'rename-back-failed' }
+      }
+      await sleep(200)
+    }
+  }
+  return { ok: false, reason: 'rename-back-failed' }
+}
+
 /** Show the updating card; it tracks the shared card state and closes itself on "up". */
 function startSplash() {
   try {
@@ -260,40 +296,54 @@ if (remaining.length > 0) {
 }
 
 setCard('stopped')
-record({ phase: 'installing' })
-log('running installer: ' + INSTALLER)
-let installerChild = null
-try {
-  installerChild = spawn(INSTALLER, ['/S'], { stdio: 'ignore', windowsHide: true })
-  installerChild.on('error', (error) => { log('installer spawn error: ' + error.message) })
-} catch (error) {
-  log('installer spawn failed: ' + (error instanceof Error ? error.message : String(error)))
-}
-log('installer pid=' + (installerChild === null ? '(none)' : String(installerChild.pid)))
-
-const deadline = Date.now() + INSTALL_TIMEOUT_MS
 let installed = false
 let lastVersion = CURRENT
-while (Date.now() < deadline) {
-  await sleep(3000)
-  const version = readExeVersion(EXE)
-  if (version !== '') lastVersion = version
-  if (version === TARGET) {
-    installed = true
-    break
+const probe = await probeInstallDir()
+log('install-dir-rename probe ok=' + probe.ok + (probe.ok ? '' : ' reason=' + probe.reason))
+if (!probe.ok) {
+  // The installer would only spend a minute retrying the same rename and
+  // quit with code 2; report which kind of blocker it is instead.
+  log('install dir is locked by another program: ' + dirname(EXE))
+  record({
+    phase: 'failed',
+    error: 'install-dir-in-use',
+    errorDetail: dirname(EXE),
+    finishedAt: new Date().toISOString(),
+  })
+} else {
+  record({ phase: 'installing' })
+  log('running installer: ' + INSTALLER)
+  let installerChild = null
+  try {
+    installerChild = spawn(INSTALLER, ['/S'], { stdio: 'ignore', windowsHide: true })
+    installerChild.on('error', (error) => { log('installer spawn error: ' + error.message) })
+  } catch (error) {
+    log('installer spawn failed: ' + (error instanceof Error ? error.message : String(error)))
   }
-  const exited = installerChild !== null && installerChild.exitCode !== null
-  if (exited) {
-    // The NSIS installer may hand off to a child process and exit first; give
-    // the files a moment before calling it a failure.
-    log('installer exited code=' + String(installerChild.exitCode) + '; rechecking version in 15s')
-    await sleep(15000)
-    const recheck = readExeVersion(EXE)
-    if (recheck === TARGET) installed = true
-    break
+  log('installer pid=' + (installerChild === null ? '(none)' : String(installerChild.pid)))
+
+  const deadline = Date.now() + INSTALL_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    await sleep(3000)
+    const version = readExeVersion(EXE)
+    if (version !== '') lastVersion = version
+    if (version === TARGET) {
+      installed = true
+      break
+    }
+    const exited = installerChild !== null && installerChild.exitCode !== null
+    if (exited) {
+      // The NSIS installer may hand off to a child process and exit first; give
+      // the files a moment before calling it a failure.
+      log('installer exited code=' + String(installerChild.exitCode) + '; rechecking version in 15s')
+      await sleep(15000)
+      const recheck = readExeVersion(EXE)
+      if (recheck === TARGET) installed = true
+      break
+    }
   }
+  log('installed=' + installed + ' version=' + lastVersion)
 }
-log('installed=' + installed + ' version=' + lastVersion)
 
 // Always bring the app back: on failure the old executable is still installed,
 // so a failed update must not leave the user without a window.
@@ -325,7 +375,7 @@ if (installed) {
     // A leftover 328 MB file only costs disk space.
   }
   record({ phase: 'starting', target: TARGET, current: TARGET, error: '', finishedAt: new Date().toISOString() })
-} else {
+} else if (probe.ok) {
   record({ phase: 'failed', error: 'installer-did-not-apply', errorDetail: 'version stayed ' + lastVersion, finishedAt: new Date().toISOString() })
 }
 

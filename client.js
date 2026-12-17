@@ -82,6 +82,7 @@ window.__ModuleLoader__.load({
         dshUpdateClose: '关闭',
         dshUpdateNotDesktop: '当前不是桌面版，无法自动安装桌面版更新。',
         dshUpdateLastFailed: '上次更新没有完成。',
+        dshUpdateLastLocked: '上次更新没有完成：安装目录被其他程序占用（例如 IDE 的文件监视或杀毒软件）。请关闭这类程序后重试。',
         dshUpdateLastDone: '已更新到 v{target}',
         dshUpdateAlready: '已经有一个更新在运行，正在显示进度。',
       },
@@ -136,6 +137,7 @@ window.__ModuleLoader__.load({
         dshUpdateClose: 'Close',
         dshUpdateNotDesktop: 'This is not the desktop app, so the desktop update cannot be installed from here.',
         dshUpdateLastFailed: 'The last update did not finish.',
+        dshUpdateLastLocked: 'The last update did not finish: another program is holding the install folder (an IDE file watcher or antivirus, for example). Close it and try again.',
         dshUpdateLastDone: 'Updated to v{target}',
         dshUpdateAlready: 'An update is already running; showing its progress.',
       },
@@ -598,7 +600,7 @@ window.__ModuleLoader__.load({
         h('h2', null, title),
         body,
         last !== null && last !== undefined && last.phase === 'failed'
-          ? h('p', null, t('dshUpdateLastFailed'))
+          ? h('p', null, last.error === 'install-dir-in-use' ? t('dshUpdateLastLocked') : t('dshUpdateLastFailed'))
           : null,
         last !== null && last !== undefined && last.phase === 'starting' && check === null
           ? h('p', null, t('dshUpdateLastDone', { target: last.target ?? '' }))
