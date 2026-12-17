@@ -53,7 +53,8 @@ DSH 左侧栏的「固定 / 取消固定」只存在页面的内存里，重启�
 - 检查：GitHub releases 取最新的 `dsh-v*` 版本，先向官方更新频道（develop / stable / nightly）的 feed 取该版本的安装包地址与 SHA512（预发布版在 develop 频道）；feed 未收录该版本时回退到 `microsoft/winget-pkgs` 清单（SHA256），再回退本机 winget，最后回退官方下载地址模式（此时没有官方校验值，对话框会明确提示）；
 - 下载：流式下载到 `%TEMP%\dsh-menu-update\`，边下边算 SHA256，与官方值不一致就删除并报错；已下载且校验通过的文件直接复用；
 - 安装：下载完成后交给脱离 Host 的 `dsh-update-helper.mjs`：先显示「正在更新 DeepSeek Harness」卡片，停掉所有应用进程，用 `/S` 静默运行 NSIS 安装器，轮询 `DeepSeek Harness.exe` 的 FileVersion 直到变成目标版本，然后启动新版本；新页面挂载后卡片才收起（与重启共用 ui-ready 协议）；
-- 失败时会重新启动应用（旧版本仍在磁盘上），卡片显示失败；更新记录留在 `%TEMP%\dsh-menu-update-state.json`，下次打开对话框会提示「上次更新没有完成」；
+- 过渡卡片（`splash.ps1`）：纯白不透明、直角，显示步骤（准备更新 / 关闭当前应用 / 安装新版本 / 启动新版本）与进度条；右下角有「后台运行」按钮，点它把卡片收起、安装继续在后台跑，装好后自动启动新版本；标题栏可拖动。
+- 失败时会重新启动应用（旧版本仍在磁盘上）；卡片显示失败原因（读 `%TEMP%\dsh-menu-update-state.json` 的 error/errorDetail）并提供「关闭」按钮；重启后页面会自动弹出一次失败原因（同一条记录只弹一次），以后打开更新对话框也能看到上次失败的原因（按 error 映射为可读说明）；
 - 下载期间不关闭应用，只有真正安装时才关闭窗口；安装包约 300MB；
 - 只支持桌面版：`dsh web`（纯 Node Host）会拒绝自动安装；
 - **已知陷阱（2026-12-13 定位并修复）**：NSIS 安装器在静默模式下如果发现任何名为 `DeepSeek Harness.exe` 的进程在运行，会直接退出（退出码 2），不做任何安装。助手最早是用应用自身（`ELECTRON_RUN_AS_NODE=1`）启动的，它恰好就是这个进程名——停应用时又特意排除了自己，于是安装永远被挡在门外，日志表现为「installer exited code=2 / version stayed xxx」。现在助手改由系统 Node（PATH 里的 `node.exe`）启动，并且在停应用时把 `dsh-cua-windows.exe` 这类从安装目录启动的伴生进程一起结束，避免目录替换被文件锁挡住。

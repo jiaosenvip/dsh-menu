@@ -203,6 +203,7 @@ function startSplash() {
       '-File', SPLASH, '-StateFile', CARD, '-ReadyFile', READY,
       '-ProcessName', IMAGE.replace(/\.exe$/i, ''), '-Mode', 'update',
       '-Title', '正在更新 DeepSeek Harness',
+      '-Current', CURRENT, '-Target', TARGET, '-StateJson', STATE,
     ], { stdio: 'ignore', windowsHide: true })
     child.on('error', (error) => { log('splash spawn error: ' + error.message) })
     child.unref()
@@ -310,8 +311,10 @@ if (!probe.ok) {
     errorDetail: dirname(EXE),
     finishedAt: new Date().toISOString(),
   })
+  setCard('failed')
 } else {
   record({ phase: 'installing' })
+  setCard('installing')
   log('running installer: ' + INSTALLER)
   let installerChild = null
   try {
@@ -345,9 +348,17 @@ if (!probe.ok) {
   log('installed=' + installed + ' version=' + lastVersion)
 }
 
+let cardFailed = !probe.ok
+if (probe.ok && !installed) {
+  // Record the failure before the card shows it: splash.ps1 reads this record
+  // for the reason, and the old version still has to come back afterwards.
+  record({ phase: 'failed', error: 'installer-did-not-apply', errorDetail: 'version stayed ' + lastVersion, finishedAt: new Date().toISOString() })
+  cardFailed = true
+}
+
 // Always bring the app back: on failure the old executable is still installed,
 // so a failed update must not leave the user without a window.
-setCard('starting')
+setCard(cardFailed ? 'failed' : 'starting')
 try {
   const child = spawn(EXE, [], { env: appEnvironment(), detached: true, stdio: 'ignore', windowsHide: false })
   child.unref()
@@ -375,8 +386,6 @@ if (installed) {
     // A leftover 328 MB file only costs disk space.
   }
   record({ phase: 'starting', target: TARGET, current: TARGET, error: '', finishedAt: new Date().toISOString() })
-} else if (probe.ok) {
-  record({ phase: 'failed', error: 'installer-did-not-apply', errorDetail: 'version stayed ' + lastVersion, finishedAt: new Date().toISOString() })
 }
 
 // The reloaded page decides the hand-back: its client tells the fresh Host the

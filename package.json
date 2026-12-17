@@ -1,6 +1,6 @@
 {
   "name": "dsh-menu",
-  "version": "1.2.4",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "Sidebar menu bar: restart DSH, bulk-update plugins, update the DSH desktop app itself, and open your own links from a user-editable menu file.",

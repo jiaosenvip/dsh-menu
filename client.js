@@ -83,6 +83,12 @@ window.__ModuleLoader__.load({
         dshUpdateNotDesktop: '当前不是桌面版，无法自动安装桌面版更新。',
         dshUpdateLastFailed: '上次更新没有完成。',
         dshUpdateLastLocked: '上次更新没有完成：安装目录被其他程序占用（例如 IDE 的文件监视或杀毒软件）。请关闭这类程序后重试。',
+        dshUpdateLastNotApplied: '上次更新没有完成：安装器没有替换成新版本（{detail}）。详情见 %TEMP% 下的 dsh-menu.log。',
+        dshUpdateLastAppRunning: '上次更新没有完成：旧的应用进程没有完全退出，更新没有开始。请稍后重试。',
+        dshUpdateLastChecksum: '上次更新没有完成：安装包校验失败，请重试。',
+        dshUpdateLastInstallerMissing: '上次更新没有完成：安装包文件缺失，请重试。',
+        dshUpdateLastFailedWith: '上次更新没有完成：{detail}',
+        dshUpdateDownloadHint: '下载在后台进行，关闭本窗口后可继续做其他事。',
         dshUpdateLastDone: '已更新到 v{target}',
         dshUpdateAlready: '已经有一个更新在运行，正在显示进度。',
       },
@@ -138,6 +144,12 @@ window.__ModuleLoader__.load({
         dshUpdateNotDesktop: 'This is not the desktop app, so the desktop update cannot be installed from here.',
         dshUpdateLastFailed: 'The last update did not finish.',
         dshUpdateLastLocked: 'The last update did not finish: another program is holding the install folder (an IDE file watcher or antivirus, for example). Close it and try again.',
+        dshUpdateLastNotApplied: 'The last update did not finish: the installer did not replace the version ({detail}). See dsh-menu.log in %TEMP%.',
+        dshUpdateLastAppRunning: 'The last update did not finish: the old app processes did not exit, so the update never started. Try again later.',
+        dshUpdateLastChecksum: 'The last update did not finish: the installer checksum check failed. Please try again.',
+        dshUpdateLastInstallerMissing: 'The last update did not finish: the downloaded installer is missing. Please try again.',
+        dshUpdateLastFailedWith: 'The last update did not finish: {detail}',
+        dshUpdateDownloadHint: 'The download runs in the background; you can close this window and keep working.',
         dshUpdateLastDone: 'Updated to v{target}',
         dshUpdateAlready: 'An update is already running; showing its progress.',
       },
@@ -532,6 +544,24 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Turn the helper's last failure record into a readable sentence.
+     * @param last - record from %TEMP%/dsh-menu-update-state.json.
+     * @param t - translate function.
+     * @returns the message to show.
+     */
+    function describeLastFailure(last, t) {
+      const code = typeof last?.error === 'string' ? last.error : ''
+      const detail = typeof last?.errorDetail === 'string' ? last.errorDetail : ''
+      if (code === 'install-dir-in-use') return t('dshUpdateLastLocked')
+      if (code === 'installer-did-not-apply') return t('dshUpdateLastNotApplied', { detail: detail === '' ? '-' : detail })
+      if (code === 'app-still-running') return t('dshUpdateLastAppRunning')
+      if (code === 'sha256-mismatch' || code === 'hash-failed') return t('dshUpdateLastChecksum')
+      if (code === 'installer-missing') return t('dshUpdateLastInstallerMissing')
+      if (detail !== '') return t('dshUpdateLastFailedWith', { detail })
+      return t('dshUpdateLastFailed')
+    }
+
+    /**
      * One modal for the app self-update: the check result, the download
      * progress, and the hand-off to the installer.
      * @param props - update document, translate, close, install and retry callbacks.
@@ -554,17 +584,23 @@ window.__ModuleLoader__.load({
       const size = (bytes) => bytes >= 1024 * 1024
         ? Math.round(bytes / (1024 * 1024)) + ' MB'
         : Math.max(1, Math.round(bytes / 1024)) + ' KB'
-      const title = failed ? t('dshUpdateFailed') : t('dshUpdateTitle')
+      const last = doc?.last ?? null
+      const lastFailed = last !== null && last !== undefined && last.phase === 'failed' ? last : null
+      const onlyFailure = lastFailed !== null && check === null && !running && doc?.checking !== true && phase === '' && error === '' && jobError === ''
+      const title = failed || onlyFailure ? t('dshUpdateFailed') : t('dshUpdateTitle')
       let body = null
       if (doc?.checking === true) {
         body = h('p', null, t('dshUpdateChecking'))
       } else if (failed) {
         body = h('p', null, error || jobError || t('dshUpdateFailed'))
+      } else if (onlyFailure) {
+        body = h('p', null, describeLastFailure(lastFailed, t))
       } else if (phase === 'downloading') {
         body = h(React.Fragment, null,
           h('p', null, t('dshUpdateDownloading')),
           h('div', { className: 'dsh-menu-progress' }, h('span', { style: { width: percent + '%' } })),
           h('p', null, percent + '%' + (total > 0 ? ' · ' + t('dshUpdateDownloadProgress', { done: size(received), total: size(total) }) : '')),
+          h('p', null, t('dshUpdateDownloadHint')),
         )
       } else if (phase === 'installing' || phase === 'starting') {
         body = h('p', null, phase === 'starting' ? t('dshUpdateStarting') : t('dshUpdateInstalling'))
@@ -581,9 +617,8 @@ window.__ModuleLoader__.load({
       } else {
         body = h('p', null, t('dshUpdateChecking'))
       }
-      const last = doc?.last ?? null
       const actions = []
-      if (failed) {
+      if (failed || onlyFailure) {
         actions.push(h('button', { key: 'retry', type: 'button', className: 'dsh-menu-modal-btn primary', onClick: onRetry }, t('dshUpdateRetry')))
         actions.push(h('button', { key: 'close', type: 'button', className: 'dsh-menu-modal-btn', onClick: onClose }, t('dshUpdateClose')))
       } else if (check !== null && check !== undefined && check.newer === true && !running && phase === '') {
@@ -599,8 +634,8 @@ window.__ModuleLoader__.load({
       h('div', { className: 'dsh-menu-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('dshUpdateTitle') },
         h('h2', null, title),
         body,
-        last !== null && last !== undefined && last.phase === 'failed'
-          ? h('p', null, last.error === 'install-dir-in-use' ? t('dshUpdateLastLocked') : t('dshUpdateLastFailed'))
+        !onlyFailure && lastFailed !== null
+          ? h('p', null, describeLastFailure(lastFailed, t))
           : null,
         last !== null && last !== undefined && last.phase === 'starting' && check === null
           ? h('p', null, t('dshUpdateLastDone', { target: last.target ?? '' }))
@@ -624,6 +659,34 @@ window.__ModuleLoader__.load({
       const [updateDoc, setUpdateDoc] = React.useState(null)
       const [dshUpdateOpen, setDshUpdateOpen] = React.useState(false)
       const [dshUpdateDoc, setDshUpdateDoc] = React.useState(null)
+
+      // After an update fails the helper has already restarted the app. Tell the
+      // user why on the reloaded page instead of waiting for them to open the
+      // menu: show the failure once per record (the helper's updatedAt is the key).
+      React.useEffect(() => {
+        let stopped = false
+        const checkLastFailure = async () => {
+          try {
+            const response = await fetch(DSH_UPDATE_PATH, { credentials: 'same-origin', cache: 'no-store' })
+            if (!response.ok) return
+            const body = await response.json()
+            const last = body?.last
+            if (stopped || last === null || last === undefined || last.phase !== 'failed') return
+            const marker = String(last.updatedAt ?? '')
+            const key = 'dsh-menu:last-update-failure'
+            let seen = ''
+            try { seen = window.localStorage.getItem(key) ?? '' } catch { seen = '' }
+            if (marker !== '' && seen === marker) return
+            try { window.localStorage.setItem(key, marker) } catch { /* shown again next load */ }
+            setDshUpdateDoc({ checking: false, check: null, job: null, last, error: '' })
+            setDshUpdateOpen(true)
+          } catch {
+            // A missed notice only costs the automatic dialog.
+          }
+        }
+        void checkLastFailure()
+        return () => { stopped = true }
+      }, [])
 
       const refresh = React.useCallback(async () => {
         try {
