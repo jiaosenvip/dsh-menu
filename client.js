@@ -89,6 +89,10 @@ window.__ModuleLoader__.load({
         dshUpdateLastInstallerMissing: '上次更新没有完成：安装包文件缺失，请重试。',
         dshUpdateLastFailedWith: '上次更新没有完成：{detail}',
         dshUpdateDownloadHint: '下载在后台进行，关闭本窗口后可继续做其他事。',
+        dshUpdateStepPrepare: '准备更新',
+        dshUpdateStepDownload: '下载安装包',
+        dshUpdateStepInstall: '安装新版本',
+        dshUpdateStepStart: '启动新版本',
         dshUpdateLastDone: '已更新到 v{target}',
         dshUpdateAlready: '已经有一个更新在运行，正在显示进度。',
       },
@@ -150,6 +154,10 @@ window.__ModuleLoader__.load({
         dshUpdateLastInstallerMissing: 'The last update did not finish: the downloaded installer is missing. Please try again.',
         dshUpdateLastFailedWith: 'The last update did not finish: {detail}',
         dshUpdateDownloadHint: 'The download runs in the background; you can close this window and keep working.',
+        dshUpdateStepPrepare: 'Prepare update',
+        dshUpdateStepDownload: 'Download installer',
+        dshUpdateStepInstall: 'Install new version',
+        dshUpdateStepStart: 'Start new version',
         dshUpdateLastDone: 'Updated to v{target}',
         dshUpdateAlready: 'An update is already running; showing its progress.',
       },
@@ -173,22 +181,32 @@ window.__ModuleLoader__.load({
       '.dsh-menu-row-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.dsh-menu-sep{height:1px;margin:4px 2px;background:var(--dsw-alias-border-l2,#e5e6eb)}',
       '.dsh-menu-note{margin:0;padding:6px 8px;color:var(--dsw-alias-label-tertiary,#8a919e);font-size:12px;line-height:18px}',
-      '.dsh-menu-modal-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(15,17,21,.28)}',
-      '.dsh-menu-modal{box-sizing:border-box;display:flex;flex-direction:column;gap:10px;width:440px;max-width:100%;max-height:80vh;overflow:auto;padding:16px;border:1px solid var(--dsw-alias-border-l1,#e5e6eb);border-radius:12px;background:var(--dsw-specific-menu,rgba(255,255,255,.98));box-shadow:var(--dsw-elevation-prominent,0 8px 24px rgba(15,17,21,.18));color:var(--dsw-alias-label-primary,#0f1115)}',
+      '.dsh-menu-modal-overlay{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(15,17,21,.32)}',
+      '.dsh-menu-modal{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;width:460px;max-width:100%;max-height:86vh;overflow:auto;padding:24px 24px 20px;border:1px solid var(--dsw-alias-border-l1,#e5e6eb);border-radius:0;background:var(--dsw-alias-bg-layer-2,#ffffff);box-shadow:0 12px 32px rgba(15,17,21,.22);color:var(--dsw-alias-label-primary,#1f2329)}',
+      '.dsh-menu-modal-head{display:flex;align-items:flex-start;gap:10px}',
+      '.dsh-menu-modal-bar{width:3px;height:17px;flex:none;margin-top:3px;background:var(--dsw-alias-label-primary,#1f2329)}',
       '.dsh-menu-modal h2{margin:0;font-size:15px;font-weight:600;line-height:22px}',
       '.dsh-menu-modal p{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary,#646a73)}',
-      '.dsh-menu-modal-list{max-height:180px;overflow:auto;margin:0;padding:0;list-style:none;border:1px solid var(--dsw-alias-border-l2,#e5e6eb);border-radius:8px}',
+      '.dsh-menu-modal-sub{margin:3px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#646a73)}',
+      '.dsh-menu-steps{display:flex;flex-direction:column;gap:7px}',
+      '.dsh-menu-step{display:flex;align-items:center;gap:12px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#8a919e)}',
+      '.dsh-menu-step-dot{width:7px;height:7px;flex:none;background:var(--dsw-alias-border-l2,#d0d3d9)}',
+      '.dsh-menu-step.done{color:var(--dsw-alias-label-secondary,#646a73)}',
+      '.dsh-menu-step.done .dsh-menu-step-dot{background:var(--dsw-alias-label-primary,#1f2329)}',
+      '.dsh-menu-step.now{color:var(--dsw-alias-label-primary,#1f2329);font-weight:600}',
+      '.dsh-menu-step.now .dsh-menu-step-dot{background:#2f6bff}',
+      '.dsh-menu-modal-list{max-height:180px;overflow:auto;margin:0;padding:0;list-style:none;border:1px solid var(--dsw-alias-border-l2,#e5e6eb);border-radius:0}',
       '.dsh-menu-modal-list li{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;font-size:12px;line-height:18px;border-bottom:1px solid var(--dsw-alias-border-l2,#e5e6eb)}',
       '.dsh-menu-modal-list li:last-child{border-bottom:0}',
       '.dsh-menu-modal code{flex:none;font-family:inherit;font-size:12px;color:var(--dsw-alias-label-tertiary,#8a919e)}',
-      '.dsh-menu-modal-log{max-height:140px;overflow:auto;margin:0;padding:8px;border-radius:8px;background:var(--dsw-alias-bg-l2,#f5f6f7);font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-all;color:var(--dsw-alias-label-secondary,#646a73)}',
-      '.dsh-menu-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}',
-      '.dsh-menu-modal-btn{box-sizing:border-box;height:30px;padding:0 12px;border:1px solid var(--dsw-alias-border-l1,#e5e6eb);border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary,#0f1115);font-size:13px;font-family:inherit;cursor:pointer}',
+      '.dsh-menu-modal-log{max-height:140px;overflow:auto;margin:0;padding:8px;border-radius:0;background:var(--dsw-alias-bg-l2,#f5f6f7);font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:16px;white-space:pre-wrap;word-break:break-all;color:var(--dsw-alias-label-secondary,#646a73)}',
+      '.dsh-menu-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}',
+      '.dsh-menu-modal-btn{box-sizing:border-box;height:32px;padding:0 14px;border:1px solid var(--dsw-alias-border-l1,#d5d7dc);border-radius:0;background:transparent;color:var(--dsw-alias-label-primary,#1f2329);font-size:13px;font-family:inherit;cursor:pointer}',
       '.dsh-menu-modal-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}',
-      '.dsh-menu-modal-btn.primary{border-color:transparent;background:var(--dsw-alias-state-business-primary,#4e6ef2);color:#fff}',
+      '.dsh-menu-modal-btn.primary{border-color:transparent;background:var(--dsw-alias-label-primary,#1f2329);color:var(--dsw-alias-bg-layer-1,#fff)}',
       '.dsh-menu-modal-btn:disabled{opacity:.55;cursor:default}',
-      '.dsh-menu-progress{height:6px;border-radius:3px;background:var(--dsw-alias-bg-l2,#f5f6f7);overflow:hidden}',
-      '.dsh-menu-progress span{display:block;height:100%;background:var(--dsw-alias-state-business-primary,#4e6ef2);transition:width .2s ease}',
+      '.dsh-menu-progress{height:3px;border-radius:0;background:var(--dsw-alias-border-l2,#eef0f2);overflow:hidden}',
+      '.dsh-menu-progress span{display:block;height:100%;background:var(--dsw-alias-label-primary,#1f2329);transition:width .2s ease}',
     ].join('')
 
     /** Fallback strings when the Client locale service is unavailable. */
@@ -588,6 +606,19 @@ window.__ModuleLoader__.load({
       const lastFailed = last !== null && last !== undefined && last.phase === 'failed' ? last : null
       const onlyFailure = lastFailed !== null && check === null && !running && doc?.checking !== true && phase === '' && error === '' && jobError === ''
       const title = failed || onlyFailure ? t('dshUpdateFailed') : t('dshUpdateTitle')
+
+      // Same step list as splash.ps1, so the dialog that started the update and
+      // the card that takes over when the app closes read as one flow.
+      const stepLabels = [t('dshUpdateStepPrepare'), t('dshUpdateStepDownload'), t('dshUpdateStepInstall'), t('dshUpdateStepStart')]
+      let activeStep = -1
+      if (phase === 'downloading') activeStep = 1
+      else if (phase === 'installing') activeStep = 2
+      else if (phase === 'starting') activeStep = 3
+      else if (doc?.checking === true || running) activeStep = 0
+      else if (check !== null && check !== undefined && check.newer === true && !failed && !onlyFailure) activeStep = 1
+      const showSteps = !failed && !onlyFailure
+        && (doc?.checking === true || running || (check !== null && check !== undefined && check.newer === true))
+
       let body = null
       if (doc?.checking === true) {
         body = h('p', null, t('dshUpdateChecking'))
@@ -600,7 +631,7 @@ window.__ModuleLoader__.load({
           h('p', null, t('dshUpdateDownloading')),
           h('div', { className: 'dsh-menu-progress' }, h('span', { style: { width: percent + '%' } })),
           h('p', null, percent + '%' + (total > 0 ? ' · ' + t('dshUpdateDownloadProgress', { done: size(received), total: size(total) }) : '')),
-          h('p', null, t('dshUpdateDownloadHint')),
+          h('p', { className: 'dsh-menu-modal-sub' }, t('dshUpdateDownloadHint')),
         )
       } else if (phase === 'installing' || phase === 'starting') {
         body = h('p', null, phase === 'starting' ? t('dshUpdateStarting') : t('dshUpdateInstalling'))
@@ -609,9 +640,8 @@ window.__ModuleLoader__.load({
           h('p', null, check.newer === true
             ? t('dshUpdateAvailable', { latest: check.latest })
             : t('dshUpdateNone', { current: check.current })),
-          h('p', null, t('dshUpdateFromTo', { current: check.current, latest: check.latest })),
           check.newer === true && check?.installer?.sha256 === '' && (check?.installer?.sha512 === '' || check?.installer?.sha512 === undefined)
-            ? h('p', null, t('dshUpdateUnverified'))
+            ? h('p', { className: 'dsh-menu-modal-sub' }, t('dshUpdateUnverified'))
             : null,
         )
       } else {
@@ -627,12 +657,31 @@ window.__ModuleLoader__.load({
       } else {
         actions.push(h('button', { key: 'close', type: 'button', className: 'dsh-menu-modal-btn', onClick: onClose }, t('dshUpdateClose')))
       }
+      const subheading = check !== null && check !== undefined && !failed && !onlyFailure
+        && typeof check.current === 'string' && typeof check.latest === 'string' && check.current !== check.latest
+        ? t('dshUpdateFromTo', { current: check.current, latest: check.latest })
+        : ''
       return h('div', {
         className: 'dsh-menu-modal-overlay',
         onClick: (event) => { if (event.target === event.currentTarget && !running && doc?.checking !== true) onClose() },
       },
       h('div', { className: 'dsh-menu-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('dshUpdateTitle') },
-        h('h2', null, title),
+        h('div', { className: 'dsh-menu-modal-head' },
+          h('div', { className: 'dsh-menu-modal-bar' }),
+          h('div', { style: { minWidth: 0 } },
+            h('h2', null, title),
+            subheading !== '' ? h('p', { className: 'dsh-menu-modal-sub' }, subheading) : null,
+          ),
+        ),
+        showSteps ? h('div', { className: 'dsh-menu-steps' },
+          ...stepLabels.map((label, index) => h('div', {
+            key: 'step-' + index,
+            className: 'dsh-menu-step' + (index < activeStep ? ' done' : index === activeStep ? ' now' : ''),
+          },
+            h('span', { className: 'dsh-menu-step-dot' }),
+            h('span', null, label),
+          )),
+        ) : null,
         body,
         !onlyFailure && lastFailed !== null
           ? h('p', null, describeLastFailure(lastFailed, t))
