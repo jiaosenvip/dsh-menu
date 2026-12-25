@@ -104,7 +104,7 @@ function describeRestart() {
     // Only the Desktop app runs the Host inside Electron; a `dsh web` Host is
     // plain Node, where stopping "the app" would mean stopping unrelated node
     // processes, so that case refuses instead.
-    restartable: process.versions.electron !== undefined && basename(process.execPath) !== 'node.exe',
+    restartable: process.platform === 'win32' && process.versions.electron !== undefined && basename(process.execPath) !== 'node.exe',
   }
 }
 
@@ -237,13 +237,13 @@ function writePinnedPanels(ids) {
 
 /** The template written when the user opens a menu file that does not exist yet. */
 function userMenuTemplate() {
-  return JSON.stringify({
-    items: [
-      { label: 'GitHub', path: 'https://github.com' },
-      { label: '打开下载目录', path: '~/Downloads' },
-      { label: '任务管理器', path: 'taskmgr.exe' },
-    ],
-  }, null, 2) + '\n'
+  const items = [
+    { label: 'GitHub', path: 'https://github.com' },
+    { label: '打开下载目录', path: '~/Downloads' },
+  ]
+  if (process.platform === 'win32') items.push({ label: '任务管理器', path: 'taskmgr.exe' })
+  else if (process.platform === 'darwin') items.push({ label: '计算器', path: '/System/Applications/Calculator.app' })
+  return JSON.stringify({ items }, null, 2) + '\n'
 }
 
 /** Quote one target for PowerShell's single-quoted literal form. @param value - raw text. */
@@ -279,21 +279,47 @@ function runPowerShell(script, what, detail) {
   child.unref()
 }
 
+/** Start a detached helper process without keeping the Host alive. */
+function runDetached(command, args, what, detail) {
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
+  const child = spawn(command, args, { env, stdio: 'ignore', detached: true, windowsHide: true })
+  child.on('error', (error) => { log(`${what} failed: ${error.message}`) })
+  child.on('exit', (code) => { if (code !== 0) log(`${what} exit=${code}${detail ? ` target=${detail}` : ''}`) })
+  child.unref()
+}
+
 /**
- * Start whatever one target points at, the way Win+R would.
+ * Start whatever one target points at.
  *
- * The target is Start-Process's positional argument (its `-FilePath`), so the
- * shell decides what it is: a URL or protocol goes to its handler, a folder or
- * file to its associated program, a bare name to the program on PATH. Written
- * as one single-quoted literal, so `%`, `&`, `|`, `^`, quotes and spaces
- * survive untouched; `cmd /c start` is avoided because it re-parses those
- * characters. `~` is expanded here because no shell is involved.
+ * Windows uses PowerShell Start-Process so URLs, folders, files and PATH names
+ * behave like Win+R. macOS/Linux open URLs and existing paths through open /
+ * xdg-open, run executable files directly, and send bare commands (with their
+ * arguments) through the user's shell. `~` is expanded here.
  * @param target - URL, path or program name.
  * @param what - short tag for the log.
  */
 function startLine(target, what) {
   const expanded = expandHome(target.trim())
-  runPowerShell(`Start-Process ${psQuote(expanded)}`, what, target.slice(0, 120))
+  if (process.platform === 'win32') {
+    runPowerShell(`Start-Process ${psQuote(expanded)}`, what, target.slice(0, 120))
+    return
+  }
+  const detail = target.slice(0, 120)
+  const opener = process.platform === 'darwin' ? 'open' : 'xdg-open'
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(expanded)) {
+    runDetached(opener, [expanded], what, detail)
+    return
+  }
+  if (existsSync(expanded)) {
+    let executable = false
+    try { const stat = statSync(expanded); executable = stat.isFile() && (stat.mode & 0o111) !== 0 } catch { executable = false }
+    if (executable) runDetached(expanded, [], what, detail)
+    else runDetached(opener, [expanded], what, detail)
+    return
+  }
+  const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh')
+  runDetached(shell, ['-lc', expanded], what, detail)
 }
 
 /**
@@ -384,7 +410,9 @@ function performRestart() {
   const plan = describeRestart()
   log(`restart requested image="${plan.image}"`)
   if (!plan.restartable) {
-    return { ok: false, error: 'not-desktop-app', message: '当前 Host 不是桌面应用，不能重启。' }
+    return process.platform === 'win32'
+      ? { ok: false, error: 'not-desktop-app', message: '当前 Host 不是桌面应用，不能重启。' }
+      : { ok: false, error: 'unsupported-platform', message: '当前系统暂不支持一键重启 DSH，请手动退出并重新打开。' }
   }
   try {
     spawnHelper(plan)
@@ -691,6 +719,7 @@ export function apply(ctx) {
           present: user.present,
           problem: user.problem,
           items: user.items,
+          platform: process.platform,
         })
       },
     })
@@ -722,6 +751,10 @@ export function apply(ctx) {
       handler: async (req, res) => {
         if (req.method !== 'POST') {
           sendJson(res, 405, { ok: false, error: 'method-not-allowed' })
+          return
+        }
+        if (process.platform !== 'win32') {
+          sendJson(res, 400, { ok: false, error: 'unsupported-platform' })
           return
         }
         const body = await readJson(req)
